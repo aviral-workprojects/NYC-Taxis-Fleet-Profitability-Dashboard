@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🚕 Taxi Fleet Manager</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-primary: #0f172a;
+            --bg-secondary: #1e293b;
+            --bg-tertiary: #334155;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --accent-blue: #3b82f6;
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-yellow: #f59e0b;
+            --border-color: #475569;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.6;
+        }
+
+        .app-container {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            grid-template-rows: 70px 1fr;
+            height: 100vh;
+            gap: 0;
+        }
+
+        /* Navbar */
+        .navbar {
+            grid-column: 1 / -1;
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 2rem;
+        }
+
+        .navbar-brand {
+            font-size: 1.5rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .navbar-menu {
+            display: flex;
+            gap: 2rem;
+            list-style: none;
+        }
+
+        .navbar-menu a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+
+        .navbar-menu a:hover {
+            color: var(--text-primary);
+        }
+
+        /* Sidebar */
+        .sidebar {
+            background: var(--bg-secondary);
+            border-right: 1px solid var(--border-color);
+            padding: 2rem 1.5rem;
+            overflow-y: auto;
+        }
+
+        .sidebar-section {
+            margin-bottom: 2rem;
+        }
+
+        .sidebar-section h3 {
+            font-size: 0.875rem;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+            letter-spacing: 0.05em;
+        }
+
+        .metric-card {
+            background: var(--bg-tertiary);
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 0.75rem;
+        }
+
+        .metric-label {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.25rem;
+        }
+
+        .metric-value {
+            font-size: 1.25rem;
+            font-weight: 700;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 1rem;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        .btn-primary {
+            background: var(--accent-blue);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #2563eb;
+            transform: translateY(-2px);
+        }
+
+        .btn-primary:disabled {
+            background: var(--bg-tertiary);
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .progress-tracking {
+            margin-top: 1.5rem;
+            display: none;
+        }
+
+        .progress-tracking.active {
+            display: block;
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+        }
+
+        .status-badge.in-progress {
+            background: rgba(245, 158, 11, 0.1);
+            color: var(--accent-yellow);
+        }
+
+        .status-badge.completed {
+            background: rgba(16, 185, 129, 0.1);
+            color: var(--accent-green);
+        }
+
+        .status-badge.failed {
+            background: rgba(239, 68, 68, 0.1);
+            color: var(--accent-red);
+        }
+
+        .progress-bar-container {
+            background: var(--bg-tertiary);
+            height: 8px;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 1rem 0;
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: var(--accent-blue);
+            transition: width 0.3s ease;
+        }
+
+        .progress-text {
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+        }
+
+        .progress-details {
+            margin-top: 1rem;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .progress-step {
+            font-size: 0.875rem;
+            padding: 0.5rem;
+            margin-bottom: 0.25rem;
+            border-radius: 4px;
+            background: var(--bg-tertiary);
+        }
+
+        /* Main Content */
+        .main-content {
+            padding: 2rem;
+            overflow-y: auto;
+        }
+
+        .hero {
+            margin-bottom: 2rem;
+        }
+
+        .hero h1 {
+            font-size: 2.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .hero p {
+            color: var(--text-secondary);
+            font-size: 1.125rem;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .metric-card-large {
+            background: var(--bg-secondary);
+            padding: 1.5rem;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+        }
+
+        .metric-card-large .metric-label {
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+        }
+
+        .metric-card-large .metric-value {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+        }
+
+        .metric-trend {
+            font-size: 0.875rem;
+            font-weight: 600;
+        }
+
+        .metric-trend.positive {
+            color: var(--accent-green);
+        }
+
+        .metric-trend.negative {
+            color: var(--accent-red);
+        }
+
+        /* Tabs */
+        .tabs {
+            margin-bottom: 2rem;
+        }
+
+        .tab-buttons {
+            display: flex;
+            gap: 1rem;
+            border-bottom: 2px solid var(--border-color);
+            margin-bottom: 2rem;
+        }
+
+        .tab-btn {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            padding: 1rem 1.5rem;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            border-bottom: 2px solid transparent;
+            margin-bottom: -2px;
+            transition: all 0.2s;
+        }
+
+        .tab-btn.active {
+            color: var(--accent-blue);
+            border-bottom-color: var(--accent-blue);
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        /* Charts */
+        .chart-container {
+            background: var(--bg-secondary);
+            padding: 2rem;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            margin-bottom: 2rem;
+        }
+
+        .chart-container h3 {
+            margin-bottom: 1.5rem;
+        }
+
+        .chart-wrapper {
+            position: relative;
+            height: 300px;
+        }
+
+        /* Lists */
+        .top-zones-list {
+            list-style: none;
+        }
+
+        .zone-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem;
+            background: var(--bg-secondary);
+            border-radius: 8px;
+            margin-bottom: 0.75rem;
+            border: 1px solid var(--border-color);
+        }
+
+        .zone-rank {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+            width: 40px;
+        }
+
+        .zone-info {
+            flex: 1;
+            margin-left: 1rem;
+        }
+
+        .zone-name {
+            font-weight: 600;
+            margin-bottom: 0.25rem;
+        }
+
+        .zone-trips {
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+        }
+
+        .zone-revenue {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--accent-green);
+        }
+
+        /* Recommendations */
+        .recommendations-grid {
+            display: grid;
+            gap: 1.5rem;
+        }
+
+        .recommendation-card {
+            background: var(--bg-secondary);
+            padding: 1.5rem;
+            border-radius: 12px;
+            border-left: 4px solid var(--accent-blue);
+        }
+
+        .recommendation-card.high-priority {
+            border-left-color: var(--accent-red);
+        }
+
+        .recommendation-card h4 {
+            margin-bottom: 0.5rem;
+        }
+
+        .recommendation-card p {
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+        }
+
+        .recommendation-meta {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.875rem;
+        }
+
+        .recommendation-impact {
+            color: var(--accent-green);
+            font-weight: 600;
+        }
+
+        /* Insights */
+        .insights-list {
+            list-style: none;
+        }
+
+        .insight-item {
+            padding: 1.5rem;
+            background: var(--bg-secondary);
+            border-radius: 8px;
+            margin-bottom: 1rem;
+            border: 1px solid var(--border-color);
+            position: relative;
+            padding-left: 3rem;
+        }
+
+        .insight-item::before {
+            content: "💡";
+            position: absolute;
+            left: 1rem;
+            font-size: 1.5rem;
+        }
+
+        .alert-item {
+            padding: 1rem;
+            background: rgba(245, 158, 11, 0.1);
+            border-left: 4px solid var(--accent-yellow);
+            border-radius: 8px;
+            margin-bottom: 1rem;
+        }
+
+        .filter-section {
+            background: var(--bg-secondary);
+            padding: 1.5rem;
+            border-radius: 12px;
+            margin: 1.5rem 0;
+            border: 1px solid var(--border-color);
+        }
+
+        .filter-controls {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .filter-controls label {
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .filter-select {
+            padding: 0.75rem 1rem;
+            background: var(--bg-tertiary);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            font-size: 1rem;
+            min-width: 250px;
+            cursor: pointer;
+        }
+
+        .filter-select:focus {
+            outline: none;
+            border-color: var(--accent-blue);
+        }
+
+        .btn-filter {
+            padding: 0.75rem 1.5rem;
+            background: var(--accent-blue);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-filter:hover {
+            background: #2563eb;
+            transform: translateY(-2px);
+        }
+
+        .btn-reset {
+            padding: 0.75rem 1.5rem;
+            background: var(--bg-tertiary);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-reset:hover {
+            background: var(--border-color);
+        }
+
+        .filter-indicator {
+            padding: 0.5rem 1rem;
+            background: rgba(59, 130, 246, 0.1);
+            color: var(--accent-blue);
+            border-radius: 6px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            display: none;
+        }
+
+        .filter-indicator.active {
+            display: inline-block;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .spinner {
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <!-- Navbar -->
+        <nav class="navbar">
+            <div class="navbar-brand">
+                🚕 Taxi Fleet Manager
+            </div>
+            <ul class="navbar-menu">
+                <li><a href="#dashboard">Dashboard</a></li>
+                <li><a href="#analytics">Analytics</a></li>
+                <li><a href="#fleet">Fleet Mgmt</a></li>
+                <li><a href="#settings">Settings</a></li>
+            </ul>
+        </nav>
+
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-section">
+                <h3>Model Status</h3>
+                <div class="metric-card">
+                    <div class="metric-label">Last Updated</div>
+                    <div class="metric-value" id="last-updated">Loading...</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-label">Current Data</div>
+                    <div class="metric-value" id="current-data">Loading...</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-label">Model Accuracy</div>
+                    <div class="metric-value" id="model-accuracy">Loading...</div>
+                </div>
+            </div>
+
+            <div class="sidebar-section">
+                <button class="btn btn-primary" id="update-model-btn">
+                    🔄 UPDATE MODEL
+                </button>
+
+                <div class="progress-tracking" id="progress-tracking">
+                    <div class="status-badge in-progress" id="status-badge">
+                        <span class="spinner">🔄</span>
+                        <span id="status-text">IN PROGRESS</span>
+                    </div>
+                    <div class="progress-text" id="progress-text">Step 0/9</div>
+                    <div class="progress-bar-container">
+                        <div class="progress-bar" id="progress-bar" style="width: 0%"></div>
+                    </div>
+                    <div class="progress-details" id="progress-details"></div>
+                </div>
+            </div>
+
+            <div class="sidebar-section">
+                <h3>Quick Links</h3>
+                <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+                    <a href="#" style="color: var(--text-secondary); text-decoration: none;">⚙️ Settings</a>
+                    <a href="#" style="color: var(--text-secondary); text-decoration: none;">📋 Logs</a>
+                    <a href="#" style="color: var(--text-secondary); text-decoration: none;">ℹ️ About</a>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <div class="hero">
+                <h1>Fleet Profitability Dashboard</h1>
+                <p>Real-time insights for NYC taxi optimization</p>
+                
+                <!-- Zone Filter Section -->
+                <div class="filter-section">
+                    <div class="filter-controls">
+                        <label for="zone-filter">Filter by Zone:</label>
+                        <select id="zone-filter" class="filter-select">
+                            <option value="all">All Zones</option>
+                            <option value="237">Zone 237 - Manhattan</option>
+                            <option value="161">Zone 161 - JFK Airport</option>
+                            <option value="132">Zone 132 - Times Square</option>
+                            <option value="186">Zone 186 - LaGuardia</option>
+                            <option value="79">Zone 79 - Financial District</option>
+                            <option value="230">Zone 230 - Upper West Side</option>
+                            <option value="162">Zone 162 - Midtown</option>
+                            <option value="140">Zone 140 - Greenwich Village</option>
+                        </select>
+                        <button class="btn-filter" id="apply-filter">Apply Filter</button>
+                        <button class="btn-reset" id="reset-filter">Reset</button>
+                        <span class="filter-indicator" id="filter-indicator"></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="metrics-grid" id="metrics-grid">
+                <!-- Metrics loaded dynamically -->
+            </div>
+
+            <div class="tabs">
+                <div class="tab-buttons">
+                    <button class="tab-btn active" data-tab="overview">Overview</button>
+                    <button class="tab-btn" data-tab="recommendations">Fleet Recommendations</button>
+                    <button class="tab-btn" data-tab="insights">Insights & Alerts</button>
+                </div>
+
+                <div class="tab-content active" id="overview">
+                    <div class="chart-container">
+                        <h3>Revenue by Hour</h3>
+                        <div class="chart-wrapper">
+                            <canvas id="revenue-chart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="chart-container">
+                        <h3>Top 5 Revenue Zones</h3>
+                        <ul class="top-zones-list" id="top-zones-list">
+                            <!-- Zones loaded dynamically -->
+                        </ul>
+                    </div>
+
+                    <div class="chart-container">
+                        <h3>Trips by Day</h3>
+                        <div class="chart-wrapper">
+                            <canvas id="trips-chart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-content" id="recommendations">
+                    <div class="recommendations-grid" id="recommendations-grid">
+                        <!-- Recommendations loaded dynamically -->
+                    </div>
+                </div>
+
+                <div class="tab-content" id="insights">
+                    <h3 style="margin-bottom: 1.5rem;">Key Insights</h3>
+                    <ul class="insights-list" id="insights-list">
+                        <!-- Insights loaded dynamically -->
+                    </ul>
+
+                    <h3 style="margin: 2rem 0 1.5rem;">Alerts</h3>
+                    <div id="alerts-container">
+                        <!-- Alerts loaded dynamically -->
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // Global state
+        let currentTaskId = null;
+        let ws = null;
+        let revenueChart = null;
+        let tripsChart = null;
+        let currentFilter = 'all';
+        let originalDashboardData = null;
+
+        // Initialize app
+        document.addEventListener('DOMContentLoaded', () => {
+            loadDashboardData();
+            setupEventListeners();
+        });
+
+        // Event listeners
+        function setupEventListeners() {
+            // Tab switching
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const tab = btn.dataset.tab;
+                    switchTab(tab);
+                });
+            });
+
+            // Update model button
+            document.getElementById('update-model-btn').addEventListener('click', triggerModelUpdate);
+            
+            // Filter buttons
+            document.getElementById('apply-filter').addEventListener('click', applyFilter);
+            document.getElementById('reset-filter').addEventListener('click', resetFilter);
+        }
+
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+            
+            document.querySelector(`[data-tab="${tabName}"]`).classList.add('active');
+            document.getElementById(tabName).classList.add('active');
+        }
+
+        // Load dashboard data
+        async function loadDashboardData() {
+            try {
+                const response = await fetch('/api/dashboard');
+                const data = await response.json();
+                
+                // Store original data for filtering
+                originalDashboardData = data;
+                
+                updateDashboard(data);
+            } catch (error) {
+                console.error('Error loading dashboard:', error);
+            }
+        }
+        
+        function updateDashboard(data) {
+            updateSidebarMetrics(data);
+            updateMetricsGrid(data.metrics);
+            updateCharts(data.charts);
+            updateTopZones(data.top_zones);
+            updateRecommendations(data.recommendations);
+            updateInsights(data.insights, data.alerts);
+        }
+        
+        // Filter functionality
+        async function applyFilter() {
+            const zoneSelect = document.getElementById('zone-filter');
+            const selectedZone = zoneSelect.value;
+            currentFilter = selectedZone;
+            
+            if (selectedZone === 'all') {
+                // Show all data
+                await loadDashboardData();
+                document.getElementById('filter-indicator').classList.remove('active');
+            } else {
+                // Fetch filtered data from backend
+                try {
+                    const response = await fetch(`/api/dashboard?zone_id=${selectedZone}`);
+                    const filteredData = await response.json();
+                    updateDashboard(filteredData);
+                    
+                    // Show filter indicator
+                    const indicator = document.getElementById('filter-indicator');
+                    indicator.textContent = `Filtered: ${zoneSelect.options[zoneSelect.selectedIndex].text}`;
+                    indicator.classList.add('active');
+                } catch (error) {
+                    console.error('Error applying filter:', error);
+                    // Fallback to client-side filtering
+                    const filteredData = filterDataByZone(originalDashboardData, selectedZone);
+                    updateDashboard(filteredData);
+                    
+                    const indicator = document.getElementById('filter-indicator');
+                    indicator.textContent = `Filtered: ${zoneSelect.options[zoneSelect.selectedIndex].text}`;
+                    indicator.classList.add('active');
+                }
+            }
+        }
+        
+        async function resetFilter() {
+            currentFilter = 'all';
+            document.getElementById('zone-filter').value = 'all';
+            document.getElementById('filter-indicator').classList.remove('active');
+            await loadDashboardData();
+        }
+        
+        function filterDataByZone(data, zoneId) {
+            // Create filtered version of data
+            const filtered = JSON.parse(JSON.stringify(data)); // Deep clone
+            
+            // Filter top zones
+            filtered.top_zones = data.top_zones.filter(zone => {
+                return zone.zone.includes(`Zone ${zoneId}`);
+            });
+            
+            // Adjust charts data (simulate zone-specific data)
+            // In production, this would come from backend API with zone parameter
+            const zoneMultiplier = 0.3 + Math.random() * 0.4; // 30-70% of total
+            
+            filtered.charts.revenue_by_hour = {
+                ...data.charts.revenue_by_hour,
+                data: data.charts.revenue_by_hour.data.map(val => Math.round(val * zoneMultiplier))
+            };
+            
+            filtered.charts.trips_by_day = {
+                ...data.charts.trips_by_day,
+                data: data.charts.trips_by_day.data.map(val => Math.round(val * zoneMultiplier))
+            };
+            
+            // Adjust metrics
+            if (filtered.top_zones.length > 0) {
+                const zoneData = filtered.top_zones[0];
+                filtered.metrics.total_revenue.value = zoneData.revenue;
+                filtered.metrics.best_zone.value = zoneData.zone;
+            }
+            
+            // Filter recommendations for this zone
+            filtered.recommendations = data.recommendations.filter((rec, index) => {
+                return rec.title.includes(`Zone ${zoneId}`) || index === 0;
+            });
+            
+            // Add zone-specific insight
+            filtered.insights = [
+                `Zone ${zoneId} analysis: ${filtered.top_zones.length > 0 ? filtered.top_zones[0].trips : 'N/A'} trips recorded`,
+                ...data.insights.slice(0, 3)
+            ];
+            
+            return filtered;
+        }
+
+        function updateSidebarMetrics(data) {
+            document.getElementById('last-updated').textContent = new Date(data.last_updated).toLocaleDateString();
+            document.getElementById('current-data').textContent = data.current_data;
+            document.getElementById('model-accuracy').textContent = data.model_accuracy;
+        }
+
+        function updateMetricsGrid(metrics) {
+            const grid = document.getElementById('metrics-grid');
+            grid.innerHTML = Object.entries(metrics).map(([key, metric]) => `
+                <div class="metric-card-large">
+                    <div class="metric-label">${key.replace(/_/g, ' ').toUpperCase()}</div>
+                    <div class="metric-value">${metric.value}</div>
+                    <div class="metric-trend ${metric.trend.startsWith('+') ? 'positive' : 'negative'}">
+                        ${metric.trend}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function updateCharts(charts) {
+            // Revenue by hour chart
+            const revenueCtx = document.getElementById('revenue-chart').getContext('2d');
+            if (revenueChart) revenueChart.destroy();
+            
+            revenueChart = new Chart(revenueCtx, {
+                type: 'line',
+                data: {
+                    labels: charts.revenue_by_hour.labels,
+                    datasets: [{
+                        label: 'Revenue ($)',
+                        data: charts.revenue_by_hour.data,
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        fill: true,
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: {
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: '#334155' }
+                        },
+                        x: {
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: '#334155' }
+                        }
+                    }
+                }
+            });
+
+            // Trips by day chart
+            const tripsCtx = document.getElementById('trips-chart').getContext('2d');
+            if (tripsChart) tripsChart.destroy();
+            
+            tripsChart = new Chart(tripsCtx, {
+                type: 'bar',
+                data: {
+                    labels: charts.trips_by_day.labels,
+                    datasets: [{
+                        label: 'Trips',
+                        data: charts.trips_by_day.data,
+                        backgroundColor: '#10b981'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: {
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: '#334155' }
+                        },
+                        x: {
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: '#334155' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateTopZones(zones) {
+            const list = document.getElementById('top-zones-list');
+            list.innerHTML = zones.map((zone, index) => `
+                <li class="zone-item">
+                    <span class="zone-rank">${index + 1}</span>
+                    <div class="zone-info">
+                        <div class="zone-name">${zone.zone}</div>
+                        <div class="zone-trips">${zone.trips} trips</div>
+                    </div>
+                    <div class="zone-revenue">${zone.revenue}</div>
+                </li>
+            `).join('');
+        }
+
+        function updateRecommendations(recommendations) {
+            const grid = document.getElementById('recommendations-grid');
+            grid.innerHTML = recommendations.map(rec => `
+                <div class="recommendation-card ${rec.priority === 'high' ? 'high-priority' : ''}">
+                    <h4>${rec.title}</h4>
+                    <p>${rec.description}</p>
+                    <div class="recommendation-meta">
+                        <span>Priority: <strong>${rec.priority.toUpperCase()}</strong></span>
+                        <span class="recommendation-impact">Impact: ${rec.impact}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function updateInsights(insights, alerts) {
+            const insightsList = document.getElementById('insights-list');
+            insightsList.innerHTML = insights.map(insight => `
+                <li class="insight-item">${insight}</li>
+            `).join('');
+
+            const alertsContainer = document.getElementById('alerts-container');
+            alertsContainer.innerHTML = alerts.map(alert => `
+                <div class="alert-item">
+                    <strong>${alert.type.toUpperCase()}:</strong> ${alert.message}
+                </div>
+            `).join('');
+        }
+
+        // Trigger model update
+        async function triggerModelUpdate() {
+            const btn = document.getElementById('update-model-btn');
+            btn.disabled = true;
+            btn.textContent = 'Starting...';
+
+            try {
+                const response = await fetch('/api/update-model', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        timestamp: new Date().toISOString(),
+                        initiated_by: 'dashboard'
+                    })
+                });
+
+                const data = await response.json();
+                currentTaskId = data.task_id;
+
+                // Show progress tracking
+                document.getElementById('progress-tracking').classList.add('active');
+
+                // Connect WebSocket
+                connectWebSocket(currentTaskId);
+
+                // Also poll status
+                pollTaskStatus(currentTaskId);
+            } catch (error) {
+                console.error('Error triggering update:', error);
+                btn.disabled = false;
+                btn.innerHTML = '🔄 UPDATE MODEL';
+            }
+        }
+
+        function connectWebSocket(taskId) {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${protocol}//${window.location.host}/ws/progress/${taskId}`);
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                updateProgress(data);
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+            };
+
+            ws.onclose = () => {
+                console.log('WebSocket closed');
+            };
+        }
+
+        async function pollTaskStatus(taskId) {
+            const pollInterval = setInterval(async () => {
+                try {
+                    const response = await fetch(`/api/status/${taskId}`);
+                    const data = await response.json();
+
+                    updateProgress(data);
+
+                    if (data.status === 'COMPLETED' || data.status === 'FAILED') {
+                        clearInterval(pollInterval);
+                        if (ws) ws.close();
+                        
+                        if (data.status === 'COMPLETED') {
+                            // Reload dashboard data
+                            setTimeout(() => {
+                                loadDashboardData();
+                                resetUpdateButton();
+                            }, 2000);
+                        } else {
+                            resetUpdateButton();
+                        }
+                    }
+                } catch (error) {
+                    console.error('Error polling status:', error);
+                }
+            }, 3000);
+        }
+
+        function updateProgress(data) {
+            const statusBadge = document.getElementById('status-badge');
+            const statusText = document.getElementById('status-text');
+            const progressBar = document.getElementById('progress-bar');
+            const progressText = document.getElementById('progress-text');
+            const progressDetails = document.getElementById('progress-details');
+
+            // Update status
+            statusBadge.className = 'status-badge ' + data.status.toLowerCase().replace('_', '-');
+            statusText.textContent = data.status.replace('_', ' ');
+
+            // Update icon
+            const icon = statusBadge.querySelector('.spinner');
+            if (data.status === 'COMPLETED') {
+                icon.textContent = '🟢';
+                icon.classList.remove('spinner');
+            } else if (data.status === 'FAILED') {
+                icon.textContent = '🔴';
+                icon.classList.remove('spinner');
+            }
+
+            // Update progress bar
+            if (data.progress) {
+                const percent = (data.progress.current / data.progress.total) * 100;
+                progressBar.style.width = percent + '%';
+                progressText.textContent = `Step ${data.progress.current}/${data.progress.total}`;
+            }
+
+            // Update details
+            if (data.details) {
+                progressDetails.innerHTML = data.details.map(detail => `
+                    <div class="progress-step">${detail}</div>
+                `).join('');
+                progressDetails.scrollTop = progressDetails.scrollHeight;
+            }
+        }
+
+        function resetUpdateButton() {
+            const btn = document.getElementById('update-model-btn');
+            btn.disabled = false;
+            btn.innerHTML = '🔄 UPDATE MODEL';
+        }
+    </script>
+</body>
+</html>

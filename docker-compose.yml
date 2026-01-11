@@ -1,0 +1,101 @@
+services:
+  # Redis for caching and task queue
+  redis:
+    image: redis:7-alpine
+    container_name: taxi-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  # FastAPI backend
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: taxi-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app/backend
+      - ./frontend:/app/frontend
+      - model_data:/app/backend/models
+      - raw_data:/app/backend/data/raw
+      - processed_data:/app/backend/data/processed
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - CELERY_BROKER=redis://redis:6379
+      - LOG_LEVEL=INFO
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: uvicorn backend.app:app --host 0.0.0.0 --port 8000 --reload
+
+  # Celery worker for background tasks
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: taxi-celery-worker
+    volumes:
+      - ./backend:/app/backend
+      - model_data:/app/backend/models
+      - raw_data:/app/backend/data/raw
+      - processed_data:/app/backend/data/processed
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - CELERY_BROKER=redis://redis:6379
+      - LOG_LEVEL=INFO
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: celery -A backend.tasks.celery_config worker --loglevel=info --concurrency=2
+
+  # Celery beat for scheduled tasks (optional)
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: taxi-celery-beat
+    volumes:
+      - ./backend:/app/backend
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - CELERY_BROKER=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: celery -A backend.tasks.celery_config beat --loglevel=info
+
+  # Flower for monitoring Celery tasks (optional)
+  flower:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: taxi-flower
+    ports:
+      - "5555:5555"
+    environment:
+      - CELERY_BROKER=redis://redis:6379
+    depends_on:
+      - redis
+      - celery-worker
+    command: celery -A backend.tasks.celery_config flower --port=5555
+
+volumes:
+  redis_data:
+  model_data:
+  raw_data:
+  processed_data:
+
+networks:
+  default:
+    name: taxi-network
