@@ -133,8 +133,12 @@ async def trigger_model_update(request: UpdateModelRequest):
         
         await redis_client.hset(f"task:{task_id}", mapping=task_metadata)
         
-        # Start background task (in production, this would trigger Celery)
-        asyncio.create_task(mock_pipeline_execution(task_id))
+        # Invalidate existing dashboard cache immediately so next /api/dashboard
+        # call won't return stale data while the pipeline is running
+        await redis_client.delete("dashboard:data")
+
+        # Start background task using real data pipeline
+        asyncio.create_task(run_real_pipeline(task_id))
         
         logger.info(f"Task {task_id} accepted and started")
         
@@ -345,60 +349,230 @@ def generate_mock_dashboard_data() -> Dict:
         ]
     }
 
-async def mock_pipeline_execution(task_id: str):
-    """Mock pipeline execution for demonstration (replace with Celery in production)"""
-    steps = [
-        "Checking TLC Data Availability",
-        "Downloading Latest Data",
-        "Cleaning & Validation",
-        "Feature Engineering",
-        "Training Models",
-        "Validating Performance",
-        "Generating Insights",
-        "Updating Dashboard Cache",
-        "Notifying Fleet Managers"
-    ]
-    
+async def run_real_pipeline(task_id: str):
+    """
+    Real pipeline execution using actual downloaded data.
+    Runs in a thread pool to avoid blocking the event loop.
+    """
+    import concurrent.futures
+    loop = asyncio.get_event_loop()
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        await loop.run_in_executor(pool, _blocking_pipeline, task_id)
+
+
+def _blocking_pipeline(task_id: str):
+    """
+    Synchronous pipeline that processes real data.
+    Runs in a thread so it doesn't block the async event loop.
+    """
+    import redis as sync_redis
+    import pandas as pd
+    from pathlib import Path
+
+    # Sync Redis client for use inside the thread
+    r = sync_redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379"), decode_responses=True)
+
+    def update_step(step_num, step_name, details, status="IN_PROGRESS"):
+        details.append(f"🔄 {step_name}...")
+        r.hset(f"task:{task_id}", mapping={
+            "status": status,
+            "current_step": step_name,
+            "progress_current": step_num,
+            "progress_total": 9,
+            "details": json.dumps(details)
+        })
+        return details
+
+    def complete_step(details):
+        details[-1] = details[-1].replace("🔄 ", "✓ ").replace("...", "")
+        r.hset(f"task:{task_id}", "details", json.dumps(details))
+        return details
+
     details = []
-    
+
     try:
-        for i, step in enumerate(steps, 1):
-            # Update progress
-            details.append(f"🔄 {step}...")
-            
-            await redis_client.hset(f"task:{task_id}", mapping={
-                "status": "IN_PROGRESS",
-                "current_step": step,
-                "progress_current": i,
-                "details": json.dumps(details)
-            })
-            
-            # Simulate work
-            await asyncio.sleep(3)
-            
-            # Mark as completed
-            details[-1] = f"✓ {step}"
-            await redis_client.hset(f"task:{task_id}", "details", json.dumps(details))
-        
-        # Mark as completed
-        await redis_client.hset(f"task:{task_id}", mapping={
+        # ── Step 1: Check TLC Data Availability ──────────────────────────────
+        details = update_step(1, "Checking TLC Data Availability", details)
+        from backend.agents.scraper_agent import ScraperAgent
+        scraper = ScraperAgent()
+        availability = scraper.check_data_availability()
+        latest_month = availability.get("available_months", [None])[0]
+        details = complete_step(details)
+
+        # ── Step 2: Load Downloaded Data ─────────────────────────────────────
+        details = update_step(2, "Loading Downloaded Data", details)
+        data_dir = Path("backend/data")
+        raw_dir = data_dir / "raw"
+        processed_dir = data_dir / "processed"
+
+        # Find downloaded parquet files
+        parquet_files = list(raw_dir.glob("*.parquet"))
+        if not parquet_files:
+            raise FileNotFoundError(
+                f"No parquet files found in {raw_dir}. "
+                "Run the download script first before clicking Update Model."
+            )
+
+        dfs = []
+        for f in parquet_files:
+            logger.info(f"Loading {f.name} ...")
+            df_part = pd.read_parquet(f)
+            dfs.append(df_part)
+
+        raw_df = pd.concat(dfs, ignore_index=True)
+        logger.info(f"Loaded {len(raw_df):,} raw records from {len(parquet_files)} file(s)")
+        details = complete_step(details)
+
+        # ── Step 3: Clean & Validate ──────────────────────────────────────────
+        details = update_step(3, "Cleaning & Validation", details)
+        from backend.agents.cleaning_agent import CleaningAgent
+        cleaner = CleaningAgent()
+
+        # Normalise column names to what the rest of the app expects
+        col_map = {
+            "tpep_pickup_datetime": "pickup_datetime",
+            "tpep_dropoff_datetime": "dropoff_datetime",
+            "lpep_pickup_datetime": "pickup_datetime",
+            "lpep_dropoff_datetime": "dropoff_datetime",
+        }
+        raw_df.rename(columns=col_map, inplace=True)
+
+        cleaned_df, clean_report = cleaner.clean_data(raw_df)
+        logger.info(f"Cleaning report: {clean_report}")
+
+        # Persist cleaned data so DataService can pick it up next time
+        cleaned_df.to_pickle(processed_dir / "cleaned_data_latest.pkl")
+        details = complete_step(details)
+
+        # ── Step 4: Feature Engineering ───────────────────────────────────────
+        details = update_step(4, "Feature Engineering", details)
+        # Add time-based features
+        cleaned_df["pickup_hour"] = pd.to_datetime(cleaned_df["pickup_datetime"]).dt.hour
+        cleaned_df["pickup_dow"] = pd.to_datetime(cleaned_df["pickup_datetime"]).dt.dayofweek
+        cleaned_df["trip_duration_min"] = (
+            pd.to_datetime(cleaned_df["dropoff_datetime"]) -
+            pd.to_datetime(cleaned_df["pickup_datetime"])
+        ).dt.total_seconds() / 60
+        details = complete_step(details)
+
+        # ── Step 5: Train Models ───────────────────────────────────────────────
+        details = update_step(5, "Training Models", details)
+        from backend.agents.training_agent import TrainingAgent
+        trainer = TrainingAgent()
+        training_result = trainer.train_models(cleaned_df)
+        logger.info(f"Training result: {training_result}")
+        details = complete_step(details)
+
+        # ── Step 6: Validate Performance ──────────────────────────────────────
+        details = update_step(6, "Validating Performance", details)
+        from backend.agents.validation_agent import ValidationAgent
+        validator = ValidationAgent()
+        current_metrics = {
+            "xgboost_accuracy": training_result.get("xgboost_accuracy", 0),
+            "random_forest_accuracy": training_result.get("random_forest_accuracy", 0),
+            "lightgbm_accuracy": training_result.get("lightgbm_accuracy", 0),
+        }
+        validation = validator.validate_models(current_metrics)
+        logger.info(f"Validation: {validation.get('status')}")
+        details = complete_step(details)
+
+        # ── Step 7: Generate Insights ──────────────────────────────────────────
+        details = update_step(7, "Generating Insights", details)
+        from backend.services.data_service import DataService
+        from backend.services.chart_service import ChartService
+        from backend.agents.insight_agent import InsightAgent
+
+        data_svc = DataService()
+        top_zones = data_svc.get_top_zones(cleaned_df, n=5)
+        hour_agg = data_svc.aggregate_by_hour(cleaned_df)
+        peak_hours = (
+            hour_agg.nlargest(3, "total_revenue")["hour"].astype(int).tolist()
+            if not hour_agg.empty else [17, 18, 19]
+        )
+
+        insight_agent = InsightAgent()
+        insights_data = insight_agent.generate_insights({
+            "top_zones": top_zones,
+            "peak_hours": peak_hours,
+            "model_metrics": current_metrics,
+            "month_over_month": {"revenue_change": validation.get("improvement", "N/A")},
+            "anomalies": data_svc.detect_anomalies(cleaned_df),
+        })
+        details = complete_step(details)
+
+        # ── Step 8: Update Dashboard Cache ────────────────────────────────────
+        details = update_step(8, "Updating Dashboard Cache", details)
+
+        metrics = data_svc.calculate_metrics(cleaned_df)
+        rev_by_hour = ChartService.generate_revenue_by_hour_chart(cleaned_df)
+        trips_by_day = ChartService.generate_trips_by_day_chart(cleaned_df)
+        recommendations = data_svc.get_recommendations(cleaned_df)
+
+        best_accuracy = max(current_metrics.values()) if current_metrics else 0
+
+        dashboard_data = {
+            "last_updated": datetime.now().isoformat(),
+            "current_data": latest_month or datetime.now().strftime("%B %Y"),
+            "model_accuracy": f"{best_accuracy * 100:.1f}%",
+            "total_revenue": f"${metrics['total_revenue'] / 1_000_000:.2f}M",
+            "avg_trip_value": f"${metrics['avg_trip_value']:.2f}",
+            "best_zone": metrics.get("best_zone", "N/A"),
+            "metrics": {
+                "total_revenue": {
+                    "value": f"${metrics['total_revenue'] / 1_000_000:.2f}M",
+                    "trend": "live data"
+                },
+                "avg_trip_value": {
+                    "value": f"${metrics['avg_trip_value']:.2f}",
+                    "trend": "live data"
+                },
+                "best_zone": {
+                    "value": metrics.get("best_zone", "N/A"),
+                    "trend": "↑"
+                },
+                "model_accuracy": {
+                    "value": f"{best_accuracy * 100:.1f}%",
+                    "trend": validation.get("improvement", "N/A")
+                },
+            },
+            "charts": {
+                "revenue_by_hour": rev_by_hour,
+                "trips_by_day": trips_by_day,
+            },
+            "top_zones": top_zones,
+            "recommendations": recommendations or insights_data.get("recommendations", []),
+            "insights": insights_data.get("insights", []),
+            "alerts": insights_data.get("alerts", []),
+        }
+
+        # Clear ALL dashboard cache keys so the frontend always gets fresh data
+        old_keys = r.keys("dashboard:*")
+        if old_keys:
+            r.delete(*old_keys)
+
+        r.setex("dashboard:data", 3600, json.dumps(dashboard_data))
+        details = complete_step(details)
+
+        # ── Step 9: Notify Fleet Managers ─────────────────────────────────────
+        details = update_step(9, "Notifying Fleet Managers", details)
+        # (email/Slack hooks can be wired here)
+        details = complete_step(details)
+
+        r.hset(f"task:{task_id}", mapping={
             "status": "COMPLETED",
             "current_step": "Completed",
-            "progress_current": 9
+            "progress_current": 9,
+            "details": json.dumps(details),
+            "completed_at": datetime.now().isoformat(),
         })
-        
-        # Update dashboard cache with new data
-        new_dashboard_data = generate_mock_dashboard_data()
-        new_dashboard_data["last_updated"] = datetime.now().isoformat()
-        await redis_client.setex("dashboard:data", 3600, json.dumps(new_dashboard_data))
-        
-        logger.info(f"Task {task_id} completed successfully")
-    
+        logger.info(f"Task {task_id} completed successfully with real data")
+
     except Exception as e:
-        logger.error(f"Task {task_id} failed: {e}")
-        await redis_client.hset(f"task:{task_id}", mapping={
+        logger.error(f"Task {task_id} failed: {e}", exc_info=True)
+        r.hset(f"task:{task_id}", mapping={
             "status": "FAILED",
-            "error": str(e)
+            "error": str(e),
+            "details": json.dumps(details),
         })
 
 if __name__ == "__main__":
